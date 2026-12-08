@@ -21,6 +21,7 @@ from erc7730.model.resolved.v2.display import (
     ResolvedFormat,
     ResolvedInteroperableAddressNameParameters,
     ResolvedNftNameParameters,
+    ResolvedOracleParameters,
     ResolvedTokenAmountParameters,
     ResolvedTokenTickerParameters,
     ResolvedUnitParameters,
@@ -90,6 +91,8 @@ def compute_format_schema_paths(fmt: ResolvedFormat) -> FormatPaths:
                     case ResolvedUnitParameters():
                         pass
                     case ResolvedEnumParameters():
+                        pass
+                    case ResolvedOracleParameters():
                         pass
                     case _:
                         assert_never(field.params)

@@ -16,6 +16,7 @@ from erc7730.model.calldata.v1.instruction import (
     CalldataDescriptorInstructionFieldV1,
     CalldataDescriptorInstructionMapEntryV1,
     CalldataDescriptorInstructionTransactionInfoV1,
+    CalldataDescriptorOracleV1,
 )
 from erc7730.model.types import Address, HexStr, Id, Selector
 
@@ -76,6 +77,13 @@ class CalldataDescriptorV1(CalldataDescriptorBase):
         title="MAP_ENTRY instructions descriptors",
         description="Descriptor and metadata to craft MAP_ENTRY APDUs, one per key of the maps looked up by the "
         "device. Only the entries matching the keys read from the transaction need to be provided.",
+    )
+
+    oracles: list[CalldataDescriptorOracleV1] = Field(
+        default_factory=list,
+        title="Oracles looked up by the device",
+        description="Ledger extension: one per oracle looked up by the device. The MAP_ENTRY of each is built and "
+        "signed by the Trust Service when the transaction is signed, for the key read from the transaction.",
     )
 
     fields: list[CalldataDescriptorInstructionFieldV1] = Field(
@@ -160,6 +168,13 @@ class CalldataDescriptorEIP712V1(CalldataDescriptorBase):
         title="MAP_ENTRY instructions descriptors",
         description="Descriptor and metadata to craft MAP_ENTRY APDUs, one per key of the maps looked up by the "
         "device. Only the entries matching the keys read from the message need to be provided.",
+    )
+
+    oracles: list[CalldataDescriptorOracleV1] = Field(
+        default_factory=list,
+        title="Oracles looked up by the device",
+        description="Ledger extension: one per oracle looked up by the device. The MAP_ENTRY of each is built and "
+        "signed by the Trust Service when the message is signed, for the key read from the message.",
     )
 
     fields: list[CalldataDescriptorInstructionFieldV1] = Field(

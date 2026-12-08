@@ -20,6 +20,8 @@ from erc7730.model.calldata.v1.param import (
 from erc7730.model.calldata.v1.struct import (
     CalldataDescriptorStructV1,
 )
+from erc7730.model.calldata.v1.value import CalldataDescriptorMapSourceV1, CalldataDescriptorValuePathV1
+from erc7730.model.resolved.v2.metadata import OracleDefinition
 from erc7730.model.types import Address, HexStr, ScalarType, Selector
 
 CalldataDescriptorInstructionHex = Annotated[
@@ -47,7 +49,7 @@ CalldataDescriptorInstructionProtobuf = Annotated[
 MAX_FIELD_CONSTRAINTS = 5
 
 # maximum size of a MAP_ENTRY key or value (MAP_ENTRY_MAX_KEY_SIZE / MAP_ENTRY_MAX_VALUE_SIZE in app-ethereum)
-MAX_MAP_ENTRY_SIZE = 32
+MAX_MAP_ENTRY_SIZE = 255
 
 
 @pydantic_enum_by_name
@@ -326,6 +328,9 @@ class CalldataDescriptorInstructionMapEntryV1(CalldataDescriptorInstructionBaseV
 
     One struct is emitted per key of a map looked up by the device (see MAP_REF values). The wallet only provides the
     entry matching the key read from the transaction, after it has been signed with the calldata key.
+
+    Entries generated from a descriptor are static: their source is always CAL, and they carry no challenge (entries of
+    the Trust Service are generated when the operation is signed, not from the descriptor).
     """
 
     version: Literal[1] = Field(
@@ -409,6 +414,18 @@ class CalldataDescriptorInstructionMapEntryV1(CalldataDescriptorInstructionBaseV
         description="The map value, encoded for the device (raw bytes, hex encoded).",
     )
 
+    source: CalldataDescriptorMapSourceV1 = Field(
+        default=CalldataDescriptorMapSourceV1.CAL,
+        title="Map source",
+        description="Signer of the entry: static entries generated from a descriptor are signed by CAL.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_source(self) -> Self:
+        if self.source != CalldataDescriptorMapSourceV1.CAL:
+            raise ValueError("Map entries generated from a descriptor are static entries, signed by CAL.")
+        return self
+
     @model_validator(mode="after")
     def _validate_sizes(self) -> Self:
         # key and value are copied into fixed size buffers by the device (MAP_ENTRY_MAX_KEY_SIZE,
@@ -427,6 +444,101 @@ class CalldataDescriptorInstructionMapEntryV1(CalldataDescriptorInstructionBaseV
         from erc7730.convert.calldata.v1.tlv import tlv_map_entry
 
         return tlv_map_entry(self).hex()
+
+
+class CalldataDescriptorOracleV1(CalldataDescriptorInstructionBaseV1):
+    """
+    An oracle looked up by the device (Ledger extension): what the Trust Service needs to resolve a field value and
+    build the MAP_ENTRY the device looks up for it.
+
+    This is not a TLV struct: the MAP_ENTRY is only known when the operation is signed. The Trust Service builds it
+    with the operation tags, ID and source below, the KEY read from the operation (encoded as for a static map, see
+    ``erc7730.convert.calldata.v1.map``), the VALUE it resolves, and the CHALLENGE of the device. It signs it with its
+    trusted name key (see ``tlv_oracle_map_entry``).
+    """
+
+    version: Literal[1] = Field(
+        default=1,
+        title="Struct version",
+        description="Version of the MAP_ENTRY struct to build",
+    )
+
+    chain_id: int | None = Field(
+        default=None,
+        title="Chain ID",
+        description="The contract deployment EIP-155 chain id (required for transactions).",
+        ge=1,
+    )
+
+    address: Address | None = Field(
+        default=None,
+        title="Contract address",
+        description="The contract deployment address (required for transactions).",
+    )
+
+    selector: Selector | None = Field(
+        default=None,
+        title="Function selector",
+        description="The 4-bytes function selector this descriptor applies to (transactions only).",
+    )
+
+    domain_separator: HexStr | None = Field(
+        default=None,
+        title="Domain separator",
+        description="hashStruct(domain) of the EIP-712 message this descriptor applies to (EIP-712 messages only).",
+        min_length=66,
+        max_length=66,
+    )
+
+    primary_type_hash: HexStr | None = Field(
+        default=None,
+        title="Primary type hash",
+        description="keccak256(encodeType(primaryType)) of the EIP-712 message this descriptor applies to (EIP-712 "
+        "messages only).",
+        min_length=66,
+        max_length=66,
+    )
+
+    @model_validator(mode="after")
+    def _validate_context(self) -> Self:
+        _validate_operation_context(
+            self.selector, self.chain_id, self.address, self.domain_separator, self.primary_type_hash
+        )
+        return self
+
+    ref: str = Field(
+        title="Source oracle reference",
+        description="Path of the oracle in the source descriptor.",
+    )
+
+    oracle: OracleDefinition = Field(
+        title="Oracle",
+        description="The oracle resolving the value.",
+    )
+
+    id: int = Field(
+        title="Map identifier",
+        description="Identifier of the MAP_ENTRY to build, as referenced by the MAP_REF of the field",
+        ge=0,
+        le=255,
+    )
+
+    key: CalldataDescriptorValuePathV1 = Field(
+        title="Key",
+        description="Value of the operation the device reads the key from, which is the identifier the oracle resolves",
+    )
+
+    source: CalldataDescriptorMapSourceV1 = Field(
+        default=CalldataDescriptorMapSourceV1.TRUST_SERVICE,
+        title="Map source",
+        description="Signer of the MAP_ENTRY to build: the Trust Service.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_source(self) -> Self:
+        if self.source != CalldataDescriptorMapSourceV1.TRUST_SERVICE:
+            raise ValueError("Oracle map entries are resolved and signed by the Trust Service.")
+        return self
 
 
 class CalldataDescriptorInstructionFieldV1(CalldataDescriptorInstructionBaseV1):

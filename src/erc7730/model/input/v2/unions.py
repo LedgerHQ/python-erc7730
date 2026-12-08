@@ -46,6 +46,8 @@ def field_parameters_discriminator(v: Any) -> str | None:
         return "nft_name"
     if has_any_property(v, "base"):
         return "unit"
+    if has_any_property(v, "oracle") or _is_oracle_reference(v):
+        return "oracle"
     if has_any_property(v, "$ref", "ref", "enumId"):
         return "enum"
     if has_any_property(v, "calleePath", "callee", "selector", "selectorPath"):
@@ -68,6 +70,15 @@ def field_parameters_discriminator(v: Any) -> str | None:
     if has_any_property(v, "types", "sources", "senderAddress"):
         return "address_name"
     return None
+
+
+# oracle and enum parameters both hold a single $ref, they are told apart by the section it points to
+_ORACLES_PATH_PREFIX = "$.metadata.oracles."
+
+
+def _is_oracle_reference(v: Any) -> bool:
+    ref = v.get("$ref", v.get("ref")) if isinstance(v, dict) else getattr(v, "ref", None)
+    return ref is not None and str(ref).startswith(_ORACLES_PATH_PREFIX)
 
 
 def visibility_rules_discriminator(v: Any) -> str | None:

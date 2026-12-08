@@ -12,10 +12,15 @@ byte for byte, so each map key is encoded exactly as the device reads the key va
 In a typed message, the key is the leaf as the host sends it (see "Leaf encoding" in doc/eip712.md): an integer in its
 minimal big-endian form (``7`` is ``0x07``), a ``bytesN`` on exactly N bytes, an address on 20 bytes.
 
+Static maps are signed by CAL (MAP_ENTRY source CAL). A field resolved by an oracle (Ledger extension) is looked up the
+same way, in a MAP_ENTRY of the Trust Service (source TRUST_SERVICE): its key is the field value, encoded as above, and
+its value is the string the Trust Service resolves when the operation is signed. Static maps and oracles share map ids,
+the device refusing two entries with the same id and key whatever their source.
+
 See doc/tlv_structs.md#map_entry in https://github.com/LedgerHQ/app-ethereum for specifications of these structs.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import Any, assert_never
 
 from erc7730.common.abi import ABIDataType
@@ -23,7 +28,11 @@ from erc7730.common.binary import from_hex
 from erc7730.common.output import OutputAdder
 from erc7730.convert.calldata.v1.path import DataPathConverter, convert_container_path
 from erc7730.convert.calldata.v1.tlv import tlv_value
-from erc7730.model.calldata.v1.instruction import MAX_MAP_ENTRY_SIZE, CalldataDescriptorInstructionMapEntryV1
+from erc7730.model.calldata.v1.instruction import (
+    MAX_MAP_ENTRY_SIZE,
+    CalldataDescriptorInstructionMapEntryV1,
+    CalldataDescriptorOracleV1,
+)
 from erc7730.model.calldata.v1.value import (
     CalldataDescriptorContainerPathV1,
     CalldataDescriptorContainerPathValueV1,
@@ -31,6 +40,7 @@ from erc7730.model.calldata.v1.value import (
     CalldataDescriptorEIP712PathElementArraySliceV1,
     CalldataDescriptorEIP712PathV1,
     CalldataDescriptorMapRefV1,
+    CalldataDescriptorMapSourceV1,
     CalldataDescriptorPathElementArrayV1,
     CalldataDescriptorPathElementLeafV1,
     CalldataDescriptorPathElementSliceV1,
@@ -40,7 +50,7 @@ from erc7730.model.calldata.v1.value import (
     CalldataDescriptorValuePathV1,
 )
 from erc7730.model.paths import ContainerPath, DataPath
-from erc7730.model.resolved.v2.display import ResolvedValueMap
+from erc7730.model.resolved.v2.display import ResolvedOracleParameters, ResolvedValueMap
 from erc7730.model.types import Address, HexStr, Selector
 
 # size of a calldata chunk (CALLDATA_CHUNK_SIZE in app-ethereum)
@@ -70,6 +80,8 @@ class MapEntries:
     Map ids are allocated per descriptor: a map looked up several times with the same key and value encodings shares
     its id and MAP_ENTRY structs, a map looked up with different encodings (for instance its values read as addresses
     in one field and as strings in another) gets one id per encoding.
+
+    Oracles get their ids from the same allocation: an oracle looked up with keys of the same type shares its id.
     """
 
     def __init__(
@@ -86,7 +98,91 @@ class MapEntries:
         self.domain_separator = domain_separator
         self.primary_type_hash = primary_type_hash
         self.entries: list[CalldataDescriptorInstructionMapEntryV1] = []
-        self._ids: dict[tuple[str, tuple[tuple[bytes, bytes], ...]], int] = {}
+        self.oracles: list[CalldataDescriptorOracleV1] = []
+        self._ids: dict[Hashable, int] = {}
+
+    def _allocate_id(self, signature: Hashable, out: OutputAdder) -> tuple[int, bool] | None:
+        """Get the id of a map, allocating a new one if needed: returns the id and whether it is new."""
+        if (map_id := self._ids.get(signature)) is not None:
+            return map_id, False
+        if (map_id := len(self._ids)) > MAX_MAP_ID:
+            return out.error(
+                title="Too many maps",
+                message=f"At most {MAX_MAP_ID + 1} maps and oracles can be looked up in a single operation.",
+            )
+        self._ids[signature] = map_id
+        return map_id, True
+
+    def oracle_ref(
+        self,
+        key_path: DataPath | ContainerPath,
+        params: ResolvedOracleParameters,
+        convert_path: DataPathConverter,
+        out: OutputAdder,
+    ) -> CalldataDescriptorValueMapRefV1 | None:
+        """
+        Convert a field resolved by an oracle to a MAP_REF value looking up an entry of the Trust Service, and register
+        the oracle the Trust Service has to resolve.
+
+        :param key_path: path of the field value, which is the key the oracle resolves
+        :param params: resolved oracle parameters
+        :param convert_path: strategy converting the key data path to a calldata value
+        :param out: error handler
+        :return: MAP_REF value, or None on error
+        """
+        oracle_name = str(params.ref)
+        if (key := _convert_key_path(key_path, oracle_name, convert_path, out)) is None:
+            return None
+        if len(tlv_value(key)) > MAP_REF_KEY_MAX_SIZE:
+            return out.error(
+                title="Unsupported oracle key",
+                message=f"Path {key_path} resolved by oracle {oracle_name} is too complex: the device accepts at most "
+                f"{MAP_REF_KEY_MAX_SIZE} bytes to encode it.",
+            )
+        match key.type_family:
+            case (
+                CalldataDescriptorTypeFamily.UINT
+                | CalldataDescriptorTypeFamily.INT
+                | CalldataDescriptorTypeFamily.ADDRESS
+                | CalldataDescriptorTypeFamily.BOOL
+                | CalldataDescriptorTypeFamily.BYTES
+                | CalldataDescriptorTypeFamily.STRING
+            ):
+                pass
+            case _:
+                return out.error(
+                    title="Unsupported oracle key",
+                    message=f"Path {key_path} resolved by oracle {oracle_name} is a "
+                    f"{key.type_family.name.lower()}, which cannot be used as key.",
+                )
+
+        signature = ("oracle", oracle_name, key.type_family, key.type_size)
+        if (allocated := self._allocate_id(signature, out)) is None:
+            return None
+        map_id, new = allocated
+        if new:
+            self.oracles.append(
+                CalldataDescriptorOracleV1(
+                    chain_id=self.chain_id,
+                    address=Address(self.address) if self.address else None,
+                    selector=self.selector,
+                    domain_separator=self.domain_separator,
+                    primary_type_hash=self.primary_type_hash,
+                    ref=oracle_name,
+                    oracle=params.oracle,
+                    id=map_id,
+                    key=key,
+                )
+            )
+
+        # the value resolved by the Trust Service is a string
+        return CalldataDescriptorValueMapRefV1(
+            type_family=CalldataDescriptorTypeFamily.STRING,
+            type_size=None,
+            map_ref=CalldataDescriptorMapRefV1(
+                map=oracle_name, id=map_id, key=key, source=CalldataDescriptorMapSourceV1.TRUST_SERVICE
+            ),
+        )
 
     def map_ref(
         self,
@@ -123,13 +219,10 @@ class MapEntries:
             encoded.append((key_source, key_bytes, value_bytes))
 
         signature = (map_name, tuple(sorted((key_bytes, value_bytes) for _, key_bytes, value_bytes in encoded)))
-        if (map_id := self._ids.get(signature)) is None:
-            if (map_id := len(self._ids)) > MAX_MAP_ID:
-                return out.error(
-                    title="Too many maps",
-                    message=f"At most {MAX_MAP_ID + 1} maps can be looked up in a single function.",
-                )
-            self._ids[signature] = map_id
+        if (allocated := self._allocate_id(signature, out)) is None:
+            return None
+        map_id, new = allocated
+        if new:
             for key_source, key_bytes, value_bytes in encoded:
                 self.entries.append(
                     CalldataDescriptorInstructionMapEntryV1(
@@ -171,7 +264,7 @@ def encode_map_keys(
     """
     map_name = str(value_map.map)
 
-    if (key := _convert_key_path(value_map, convert_path, out)) is None:
+    if (key := _convert_key_path(value_map.keyPath, map_name, convert_path, out)) is None:
         return None
 
     if len(tlv_value(key)) > MAP_REF_KEY_MAX_SIZE:
@@ -204,10 +297,10 @@ def encode_map_keys(
 
 
 def _convert_key_path(
-    value_map: ResolvedValueMap, convert_path: DataPathConverter, out: OutputAdder
+    key_path: DataPath | ContainerPath, map_name: str, convert_path: DataPathConverter, out: OutputAdder
 ) -> CalldataDescriptorValuePathV1 | None:
-    """Convert the key path of a map lookup to the value the device reads the key from."""
-    match value_map.keyPath:
+    """Convert the key path of a map (or oracle) lookup to the value the device reads the key from."""
+    match key_path:
         case ContainerPath() as container_path:
             return convert_container_path(container_path, out)
 
@@ -221,7 +314,7 @@ def _convert_key_path(
             else:
                 return out.error(
                     title="Unsupported map key",
-                    message=f"Path {data_path} cannot be used as key of map {value_map.map}.",
+                    message=f"Path {data_path} cannot be used as key of map {map_name}.",
                 )
             # the device looks up a single key: it rejects a path reading several values
             for element in path_elements:
@@ -230,13 +323,13 @@ def _convert_key_path(
                 ) and not _is_single_element(element):
                     return out.error(
                         title="Unsupported map key",
-                        message=f"Path {data_path} used as key of map {value_map.map} references several values, a "
+                        message=f"Path {data_path} used as key of map {map_name} references several values, a "
                         "map key must reference a single value.",
                     )
             return key
 
         case _:
-            assert_never(value_map.keyPath)
+            assert_never(key_path)
 
 
 def _is_single_element(

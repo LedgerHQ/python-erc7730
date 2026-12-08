@@ -249,6 +249,11 @@ def _convert_v2_field_description(
             field_format = EIP712Format.RAW
         case FieldFormat.ENUM:
             field_format = EIP712Format.RAW
+        case FieldFormat.ORACLE:
+            return out.error(
+                title="Unsupported oracle field",
+                message=f'Field "{field.label}" is resolved by an oracle, which legacy EIP-712 fields cannot express.',
+            )
         case FieldFormat.UNIT:
             field_format = EIP712Format.RAW
         case FieldFormat.DURATION:

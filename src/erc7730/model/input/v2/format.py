@@ -93,6 +93,11 @@ class FieldFormat(StrEnum):
     """The field should be displayed as a Blockchain explicit name, as defined in EIP-155.
     The name is resolved based on the chain id value."""
 
+    ORACLE = "oracle"
+    """Ledger extension: the field should be displayed as the string an oracle resolves for its value when the
+    operation is signed (for instance the market and outcome of a prediction token id). The oracle is referenced in
+    parameters, and declared in ``metadata.oracles``."""
+
 
 # Re-export base enums that haven't changed
 DateEncoding = BaseDataEncoding
