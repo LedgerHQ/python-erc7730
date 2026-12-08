@@ -81,7 +81,8 @@ class MapEntries:
     its id and MAP_ENTRY structs, a map looked up with different encodings (for instance its values read as addresses
     in one field and as strings in another) gets one id per encoding.
 
-    Oracles get their ids from the same allocation: an oracle looked up with keys of the same type shares its id.
+    Oracles get their ids from the same allocation: an oracle looked up with keys of the same type shares its id, and
+    is listed once per key path, as the Trust Service has to resolve the value read at each path.
     """
 
     def __init__(
@@ -159,8 +160,9 @@ class MapEntries:
         signature = ("oracle", oracle_name, key.type_family, key.type_size)
         if (allocated := self._allocate_id(signature, out)) is None:
             return None
-        map_id, new = allocated
-        if new:
+        map_id, _ = allocated
+        # the id is shared, but the Trust Service has to resolve the value read at each path
+        if not any(oracle.id == map_id and oracle.key == key for oracle in self.oracles):
             self.oracles.append(
                 CalldataDescriptorOracleV1(
                     chain_id=self.chain_id,

@@ -221,7 +221,22 @@ def test_oracle_used_twice_shares_its_id() -> None:
         ]
     )
     assert [oracle_value(descriptor, i).map_ref.id for i in (0, 1)] == [0, 0]
-    assert len(descriptor.oracles) == 1
+    # the values read at the two paths can differ: the Trust Service has to resolve both
+    assert [(oracle.id, oracle.key) for oracle in descriptor.oracles] == [
+        (0, oracle_value(descriptor, i).map_ref.key) for i in (0, 1)
+    ]
+
+
+def test_oracle_used_twice_on_the_same_path_is_listed_once() -> None:
+    descriptor = order(
+        [
+            oracle_field("tokenId", "Outcome", "predictionsToken"),
+            oracle_field("tokenId", "Same outcome", "predictionsToken"),
+        ]
+    )
+    assert [oracle_value(descriptor, i).map_ref.id for i in (0, 1)] == [0, 0]
+    (oracle,) = descriptor.oracles
+    assert oracle.key == oracle_value(descriptor, 0).map_ref.key
 
 
 def test_oracle_and_static_map_do_not_share_ids() -> None:
