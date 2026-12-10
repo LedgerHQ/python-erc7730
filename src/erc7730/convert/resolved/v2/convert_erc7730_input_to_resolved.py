@@ -151,6 +151,7 @@ class ERC7730InputToResolved(ERC7730Converter[InputERC7730Descriptor, ResolvedER
             constants=metadata.constants,
             enums=resolved_enums or None,
             maps=resolved_maps or None,
+            oracles=metadata.oracles,
         )
 
     @classmethod
@@ -355,6 +356,7 @@ class ERC7730InputToResolved(ERC7730Converter[InputERC7730Descriptor, ResolvedER
                 | FieldFormat.DATE
                 | FieldFormat.UNIT
                 | FieldFormat.ENUM
+                | FieldFormat.ORACLE
             ):
                 if definition.params is None:
                     return out.error(

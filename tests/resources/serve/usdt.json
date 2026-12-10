@@ -19,6 +19,7 @@
     },
     "enums": [],
     "maps": [],
+    "oracles": [],
     "fields": [
       {
         "version": 1,
@@ -148,6 +149,7 @@
     },
     "enums": [],
     "maps": [],
+    "oracles": [],
     "fields": [
       {
         "version": 1,

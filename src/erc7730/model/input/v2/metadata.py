@@ -14,6 +14,7 @@ from pydantic_string_url import HttpUrl
 from erc7730.model.base import Model
 from erc7730.model.metadata import TokenInfo
 from erc7730.model.resolved.metadata import EnumDefinition
+from erc7730.model.resolved.v2.metadata import OracleDefinition
 from erc7730.model.types import Id, ScalarType
 
 # ruff: noqa: N815 - camel case field names are tolerated to match schema
@@ -147,4 +148,12 @@ class InputMetadata(Model):
         examples=[
             {"tokenMap": {"$keyType": "address", "values": {"0xA0b86a33E6441...": "USDT", "0x6B175474E89...": "DAI"}}}
         ],
+    )
+
+    oracles: dict[Id, OracleDefinition] | None = Field(
+        default=None,
+        title="Oracles",
+        description="Ledger extension: a set of oracles that resolve field values to human readable strings when the "
+        "operation is signed. Referenced by fields with the oracle format.",
+        examples=[{"predictions-token": {"type": "predictions", "provider": "polymarket", "query": "tokenId"}}],
     )

@@ -82,6 +82,36 @@ class ResolvedMapDefinition(Model):
     )
 
 
+class OracleDefinition(Model):
+    """
+    Ledger extension: an oracle resolving a field value to a human readable string when the operation is signed.
+
+    The descriptor only names the oracle: how the value is resolved (routes, endpoints, backends) is up to the service
+    implementing it (the Trust Service for Ledger devices).
+    """
+
+    type: str = Field(
+        title="Oracle type",
+        description="Family of the oracle.",
+        examples=["predictions", "perpetuals"],
+        min_length=1,
+    )
+
+    provider: str = Field(
+        title="Oracle provider",
+        description="Provider of the data the oracle resolves.",
+        examples=["polymarket", "kalshi"],
+        min_length=1,
+    )
+
+    query: str = Field(
+        title="Oracle query",
+        description="Kind of identifier carried by the field.",
+        examples=["tokenId", "conditionId", "assetId"],
+        min_length=1,
+    )
+
+
 class ResolvedMetadata(Model):
     """
     Metadata Section (v2, resolved).
@@ -152,4 +182,12 @@ class ResolvedMetadata(Model):
         examples=[
             {"tokenMap": {"$keyType": "address", "values": {"0xa0b86a33e6441...": "USDT", "0x6b175474e89...": "DAI"}}}
         ],
+    )
+
+    oracles: dict[Id, OracleDefinition] | None = Field(
+        default=None,
+        title="Oracles",
+        description="Ledger extension: a set of oracles that resolve field values to human readable strings when the "
+        "operation is signed.",
+        examples=[{"predictions-token": {"type": "predictions", "provider": "polymarket", "query": "tokenId"}}],
     )

@@ -23,6 +23,7 @@ from erc7730.model.input.v2.unions import (
 )
 from erc7730.model.resolved.display import ResolvedValueConstant, ResolvedValuePath
 from erc7730.model.resolved.path import ResolvedPath
+from erc7730.model.resolved.v2.metadata import OracleDefinition
 from erc7730.model.types import Address, HexStr, Id, ScalarType
 
 # ruff: noqa: N815 - camel case field names are tolerated to match schema
@@ -346,6 +347,23 @@ class ResolvedEnumParameters(Model):
     )
 
 
+class ResolvedOracleParameters(Model):
+    """
+    Oracle Formatting Parameters (resolved, Ledger extension).
+    """
+
+    ref: DescriptorPathStr = Field(
+        alias="$ref",
+        title="Oracle reference",
+        description="The internal path to the oracle definition resolving this value.",
+    )
+
+    oracle: OracleDefinition = Field(
+        title="Oracle",
+        description="The referenced oracle definition.",
+    )
+
+
 class ResolvedTokenTickerParameters(Model):
     """
     Token Ticker Formatting Parameters (resolved).
@@ -410,7 +428,8 @@ ResolvedFieldParameters = Annotated[
     | Annotated[ResolvedNftNameParameters, Tag("nft_name")]
     | Annotated[ResolvedDateParameters, Tag("date")]
     | Annotated[ResolvedUnitParameters, Tag("unit")]
-    | Annotated[ResolvedEnumParameters, Tag("enum")],
+    | Annotated[ResolvedEnumParameters, Tag("enum")]
+    | Annotated[ResolvedOracleParameters, Tag("oracle")],
     Discriminator(field_parameters_discriminator),
 ]
 

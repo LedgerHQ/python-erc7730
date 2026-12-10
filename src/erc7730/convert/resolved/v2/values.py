@@ -33,7 +33,7 @@ def resolve_field_value(
     :return: resolved value or None if error
     """
     match input_field_format:
-        case None | FieldFormat.RAW:
+        case None | FieldFormat.RAW | FieldFormat.ORACLE:
             abi_type = ABIDataType.STRING
         case (
             FieldFormat.AMOUNT
