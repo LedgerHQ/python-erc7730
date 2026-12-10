@@ -450,6 +450,18 @@ class InputEnumParameters(Model):
     )
 
 
+class InputOracleParameters(Model):
+    """
+    Oracle Formatting Parameters (Ledger extension).
+    """
+
+    ref: DescriptorPathStr = Field(
+        alias="$ref",
+        title="Oracle reference",
+        description="The internal path to the oracle definition resolving this value.",
+    )
+
+
 class InputTokenTickerParameters(Model):
     """
     Token Ticker Formatting Parameters.
@@ -515,7 +527,8 @@ InputFieldParameters = Annotated[
     | Annotated[InputNftNameParameters, Tag("nft_name")]
     | Annotated[InputDateParameters, Tag("date")]
     | Annotated[InputUnitParameters, Tag("unit")]
-    | Annotated[InputEnumParameters, Tag("enum")],
+    | Annotated[InputEnumParameters, Tag("enum")]
+    | Annotated[InputOracleParameters, Tag("oracle")],
     Discriminator(field_parameters_discriminator),
 ]
 

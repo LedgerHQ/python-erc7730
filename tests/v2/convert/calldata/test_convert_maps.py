@@ -117,7 +117,8 @@ def test_map_ref_value_tlv() -> None:
     # key: VALUE(version 1, UINT, size 32, DATA_PATH(version 1, TUPLE 1, LEAF STATIC))
     assert key.hex() == "000101" + "010101" + "020120" + "030a" + "000101" + "01020001" + "040103"
 
-    map_ref = "000101" + "010100" + "02" + f"{len(key):02x}" + key.hex()
+    # MAP_REF looks up the static entries signed by CAL (SOURCE 0)
+    map_ref = "000101" + "010100" + "02" + f"{len(key):02x}" + key.hex() + "030100"
     assert tlv_value(token).hex() == "000101" + "010105" + "020114" + "06" + f"{len(map_ref) // 2:02x}" + map_ref
 
     # the field hash in TRANSACTION_INFO covers the MAP_REF
@@ -140,6 +141,8 @@ def test_map_entry_tlv() -> None:
         + (175676).to_bytes(32, "big").hex()
         + "0614"
         + TOKEN_A[2:].lower()
+        # SOURCE: CAL, no CHALLENGE
+        + "090100"
     )
 
 
@@ -291,7 +294,7 @@ def test_descriptor_with_maps_round_trips() -> None:
         pytest.param(
             "f(uint256 assets, string k)",
             token_amount("k"),
-            {"tokens": {"x" * 33: TOKEN_A}},
+            {"tokens": {"x" * 256: TOKEN_A}},
             id="key_too_long_for_device",
         ),
         pytest.param(
@@ -325,9 +328,15 @@ def test_map_value_too_long_for_device_is_rejected() -> None:
         "params": {"calleePath": "target", "selector": map_ref("selectors", "route")},
     }
     assert (
-        convert("execute(address target, uint256 route, bytes data)", [field], {"selectors": {"1": "0x" + "ab" * 33}})
+        convert("execute(address target, uint256 route, bytes data)", [field], {"selectors": {"1": "0x" + "ab" * 256}})
         == []
     )
+
+
+def test_longest_map_key_and_value_are_accepted() -> None:
+    # the device accepts keys and values up to 255 bytes (uint8 lengths of MAP_ENTRY), DER encoded on 2 bytes
+    descriptor = convert_one("f(uint256 assets, string k)", [token_amount("k")], {"tokens": {"x" * 255: TOKEN_A}})
+    assert "0581ff" + ("x" * 255).encode().hex() in descriptor.maps[0].descriptor
 
 
 def test_single_array_element_key_is_supported() -> None:
