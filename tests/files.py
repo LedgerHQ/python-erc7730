@@ -67,6 +67,14 @@ ERC7730_EXPECTED_CALLDATA_FAILURES = {
     "gondi/eip712-ExecutionData-v3_2.json",
     "ocarina-trade/eip712-OTCRegistry.json",
 }
+
+# Registry descriptors the legacy EIP-712 converter cannot convert (limitations of the legacy format, reported as
+# conversion errors). They are expected to fail: the test turns red once one converts, so it can be removed from this
+# list.
+ERC7730_EXPECTED_LEGACY_EIP712_FAILURES = {
+    # constant `value` fields have no legacy EIP-712 equivalent
+    "slice/eip712-erc8128-delegation.json",
+}
 ERC7730_V2_SCHEMA_PATH = ERC7730_REGISTRY_ROOT / "specs" / "erc7730-v2.schema.json"
 ERC7730_V2_SCHEMA = load_json_file(ERC7730_V2_SCHEMA_PATH)
 
