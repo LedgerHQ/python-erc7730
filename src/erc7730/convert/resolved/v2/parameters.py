@@ -4,6 +4,7 @@ from erc7730.common.abi import ABIDataType
 from erc7730.common.output import OutputAdder
 from erc7730.convert.resolved.v2.constants import ConstantProvider
 from erc7730.convert.resolved.v2.enums import get_enum, get_enum_id
+from erc7730.convert.resolved.v2.oracles import get_oracle_id
 from erc7730.convert.resolved.v2.values import (
     resolve_map_reference_value,
     resolve_path_constant_or_map_value,
@@ -19,6 +20,7 @@ from erc7730.model.input.v2.display import (
     InputInteroperableAddressNameParameters,
     InputMapReference,
     InputNftNameParameters,
+    InputOracleParameters,
     InputTokenAmountParameters,
     InputTokenTickerParameters,
     InputUnitParameters,
@@ -36,12 +38,14 @@ from erc7730.model.resolved.v2.display import (
     ResolvedFieldParameters,
     ResolvedInteroperableAddressNameParameters,
     ResolvedNftNameParameters,
+    ResolvedOracleParameters,
     ResolvedTokenAmountParameters,
     ResolvedTokenTickerParameters,
     ResolvedUnitParameters,
     ResolvedValueMap,
     ResolvedValueOrMap,
 )
+from erc7730.model.resolved.v2.metadata import OracleDefinition
 from erc7730.model.types import Address, HexStr, Id, MixedCaseAddress, ScalarType
 
 
@@ -73,6 +77,8 @@ def resolve_field_parameters(
             return resolve_unit_parameters(prefix, params, constants, out)
         case InputEnumParameters():
             return resolve_enum_parameters(prefix, params, enums, constants, out)
+        case InputOracleParameters():
+            return resolve_oracle_parameters(params, constants, out)
         case _:
             assert_never(params)
 
@@ -337,6 +343,21 @@ def resolve_enum_parameters(
         return None
 
     return ResolvedEnumParameters.model_validate({"$ref": str(params.ref)})
+
+
+def resolve_oracle_parameters(
+    params: InputOracleParameters, constants: ConstantProvider, out: OutputAdder
+) -> ResolvedOracleParameters | None:
+    if get_oracle_id(params.ref, out) is None:
+        return None
+    if (oracle := constants.get(params.ref, out)) is None:
+        return None
+    if not isinstance(oracle, OracleDefinition):
+        return out.error(
+            title="Invalid oracle reference",
+            message=f"{params.ref} does not reference an oracle definition.",
+        )
+    return ResolvedOracleParameters.model_validate({"$ref": str(params.ref), "oracle": oracle})
 
 
 def resolve_encryption_parameters(

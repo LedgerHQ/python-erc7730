@@ -108,6 +108,7 @@ from erc7730.model.resolved.v2.display import (
     ResolvedFieldGroup,
     ResolvedFormat,
     ResolvedNftNameParameters,
+    ResolvedOracleParameters,
     ResolvedValueMap,
     ResolvedVisibilityConditions,
 )
@@ -317,6 +318,7 @@ def _convert_v2_selector(
         transaction_info=transaction_info,
         enums=enums,
         maps=maps.entries,
+        oracles=maps.oracles,
         fields=fields,
     )
 
@@ -754,7 +756,7 @@ def _convert_v2_value(
 def _format_to_abi_type(format_type: FieldFormat | None) -> ABIDataType:
     """Map a field format to the expected ABI data type (for constant value encoding)."""
     match format_type:
-        case None | FieldFormat.RAW:
+        case None | FieldFormat.RAW | FieldFormat.ORACLE:
             return ABIDataType.STRING
         case (
             FieldFormat.AMOUNT
@@ -968,6 +970,23 @@ def _convert_v2_param(
                     message=f"Failed finding descriptor id for enum {enum_id_str}, please report this bug",
                 )
             return CalldataDescriptorParamEnumV1(value=value, id=enum_id)
+
+        case FieldFormat.ORACLE:
+            # the device shows the string the Trust Service resolved for the field value, looked up in its MAP_ENTRY
+            if not isinstance(field.params, ResolvedOracleParameters):
+                return out.error(
+                    title="Missing oracle parameters",
+                    message=f"""Field "{field.label}" has the oracle format, which requires an oracle reference.""",
+                )
+            if not isinstance(field.path, DataPath | ContainerPath):
+                return out.error(
+                    title="Unsupported oracle field",
+                    message=f"""Field "{field.label}" is resolved by an oracle, its value must be read from the """
+                    "operation.",
+                )
+            if (oracle_value := maps.oracle_ref(field.path, field.params, convert_path, out)) is None:
+                return None
+            return CalldataDescriptorParamRawV1(value=oracle_value)
 
         case FieldFormat.UNIT:
             if field.params is None:
@@ -1337,6 +1356,7 @@ def _convert_eip712_message(
         message_info=message_info,
         enums=enums,
         maps=maps.entries,
+        oracles=maps.oracles,
         fields=fields,
     )
 

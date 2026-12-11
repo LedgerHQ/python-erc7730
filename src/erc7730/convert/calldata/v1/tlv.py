@@ -17,6 +17,7 @@ from erc7730.model.calldata.v1.eip712 import (
     CalldataDescriptorInstructionEIP712SchemaV1,
 )
 from erc7730.model.calldata.v1.instruction import (
+    MAX_MAP_ENTRY_SIZE,
     CalldataDescriptorFieldVisibilityV1,
     CalldataDescriptorInstructionEIP712MessageInfoV1,
     CalldataDescriptorInstructionEnumValueV1,
@@ -24,6 +25,7 @@ from erc7730.model.calldata.v1.instruction import (
     CalldataDescriptorInstructionMapEntryV1,
     CalldataDescriptorInstructionTransactionInfoBaseV1,
     CalldataDescriptorInstructionTransactionInfoV1,
+    CalldataDescriptorOracleV1,
 )
 from erc7730.model.calldata.v1.param import (
     CalldataDescriptorParamAmountV1,
@@ -149,6 +151,8 @@ class CalldataDescriptorMapEntryTag(IntEnum):
     VALUE = 0x06
     DOMAIN_SEPARATOR = 0x07
     PRIMARY_TYPE_HASH = 0x08
+    SOURCE = 0x09
+    CHALLENGE = 0x0A
     SIGNATURE = 0xFF
 
 
@@ -269,6 +273,7 @@ class CalldataDescriptorMapRefTag(IntEnum):
     VERSION = 0x00
     ID = 0x01
     KEY = 0x02
+    SOURCE = 0x03
 
 
 @pydantic_enum_by_name
@@ -433,7 +438,9 @@ def tlv_eip712_field(obj: CalldataDescriptorEIP712FieldV1) -> bytes:
 
 def _tlv_operation_context(
     tags: type[CalldataDescriptorEnumValueTag] | type[CalldataDescriptorMapEntryTag],
-    obj: CalldataDescriptorInstructionEnumValueV1 | CalldataDescriptorInstructionMapEntryV1,
+    obj: CalldataDescriptorInstructionEnumValueV1
+    | CalldataDescriptorInstructionMapEntryV1
+    | CalldataDescriptorOracleV1,
 ) -> bytes:
     """
     Encode the tags binding an ENUM_VALUE or MAP_ENTRY to an operation: chain, contract and selector for a
@@ -472,6 +479,8 @@ def tlv_map_entry(obj: CalldataDescriptorInstructionMapEntryV1) -> bytes:
     """
     Encode a struct of type MAP_ENTRY (without its signature, which is computed by CAL).
 
+    Entries generated from a descriptor are static CAL entries: they carry no CHALLENGE.
+
     @param obj: object representation of struct
     @return: encoded struct TLV
     """
@@ -481,7 +490,33 @@ def tlv_map_entry(obj: CalldataDescriptorInstructionMapEntryV1) -> bytes:
     out += tlv(CalldataDescriptorMapEntryTag.ID, obj.id.to_bytes(1))
     out += tlv(CalldataDescriptorMapEntryTag.KEY, from_hex(obj.key))
     out += tlv(CalldataDescriptorMapEntryTag.VALUE, from_hex(obj.value))
+    out += tlv(CalldataDescriptorMapEntryTag.SOURCE, obj.source.to_bytes(1))
     return out
+
+
+def tlv_oracle_map_entry(obj: CalldataDescriptorOracleV1, key: bytes, value: bytes, challenge: int) -> bytes:
+    """
+    Encode the MAP_ENTRY struct of an oracle (without its signature, which is computed by the Trust Service with its
+    trusted name key).
+
+    @param obj: oracle looked up by the device
+    @param key: key read from the operation, encoded as the device reads it (see erc7730.convert.calldata.v1.map)
+    @param value: string resolved by the oracle for the key, UTF-8 encoded
+    @param challenge: value returned by the GET CHALLENGE APDU of the device
+    @return: encoded struct TLV
+    """
+    for name, payload in (("key", key), ("value", value)):
+        if not 1 <= len(payload) <= MAX_MAP_ENTRY_SIZE:
+            raise ValueError(f"Oracle map entry {name} must be 1 to {MAX_MAP_ENTRY_SIZE} bytes, got {len(payload)}.")
+    out = bytearray()
+    out += tlv(CalldataDescriptorMapEntryTag.VERSION, obj.version.to_bytes(1))
+    out += _tlv_operation_context(CalldataDescriptorMapEntryTag, obj)
+    out += tlv(CalldataDescriptorMapEntryTag.ID, obj.id.to_bytes(1))
+    out += tlv(CalldataDescriptorMapEntryTag.KEY, key)
+    out += tlv(CalldataDescriptorMapEntryTag.VALUE, value)
+    out += tlv(CalldataDescriptorMapEntryTag.SOURCE, obj.source.to_bytes(1))
+    out += tlv(CalldataDescriptorMapEntryTag.CHALLENGE, challenge.to_bytes(4, byteorder="big"))
+    return bytes(out)
 
 
 def tlv_field(obj: CalldataDescriptorInstructionFieldV1) -> bytes:
@@ -823,6 +858,7 @@ def tlv_map_ref(obj: CalldataDescriptorMapRefV1) -> bytes:
     out += tlv(CalldataDescriptorMapRefTag.VERSION, obj.version.to_bytes(1))
     out += tlv(CalldataDescriptorMapRefTag.ID, obj.id.to_bytes(1))
     out += tlv(CalldataDescriptorMapRefTag.KEY, tlv_value(obj.key))
+    out += tlv(CalldataDescriptorMapRefTag.SOURCE, obj.source.to_bytes(1))
     return out
 
 

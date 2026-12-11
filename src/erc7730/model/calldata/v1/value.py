@@ -83,6 +83,22 @@ class CalldataDescriptorContainerPathValueV1(IntEnum):
     CHAIN_ID = 0x3
 
 
+@pydantic_enum_by_name
+class CalldataDescriptorMapSourceV1(IntEnum):
+    """
+    Signer of a MAP_ENTRY struct (``e_map_source`` in app-ethereum).
+
+    A MAP_REF only looks up the entries of its source: an entry of another source with the same map id and key is not
+    found.
+    """
+
+    CAL = 0x00
+    """static entry, known when the descriptor is generated, signed by CAL with the calldata key"""
+
+    TRUST_SERVICE = 0x01
+    """entry resolved when the operation is signed (oracle), signed by the Trust Service and bound to a challenge"""
+
+
 class CalldataDescriptorPathElementBaseV1(Model):
     """Descriptor for the PATH_ELEMENT payload."""
 
@@ -451,6 +467,12 @@ class CalldataDescriptorMapRefV1(CalldataDescriptorStructV1):
     key: CalldataDescriptorValuePathV1 = Field(
         title="Key",
         description="Value read from the transaction to get the key to look up in the map",
+    )
+
+    source: CalldataDescriptorMapSourceV1 = Field(
+        default=CalldataDescriptorMapSourceV1.CAL,
+        title="Map source",
+        description="Signer of the MAP_ENTRY structs to look up",
     )
 
 
