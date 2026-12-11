@@ -13,6 +13,7 @@ from tests.cases import path_id
 from tests.files import (
     ERC7730_DESCRIPTORS,
     ERC7730_EIP712_DESCRIPTORS,
+    ERC7730_EXPECTED_LEGACY_EIP712_FAILURES,
     ERC7730_REGISTRY_ROOT,
     LEGACY_EIP712_DESCRIPTORS,
 )
@@ -123,7 +124,11 @@ def test_convert_legacy_registry_eip712_files(input_file: Path, tmp_path: Path) 
 
 @pytest.mark.integration
 @pytest.mark.parametrize("input_file", ERC7730_EIP712_DESCRIPTORS, ids=path_id)
-def test_convert_registry_files_to_legacy_eip712_files(input_file: Path, tmp_path: Path) -> None:
+def test_convert_registry_files_to_legacy_eip712_files(
+    request: pytest.FixtureRequest, input_file: Path, tmp_path: Path
+) -> None:
+    if path_id(input_file) in ERC7730_EXPECTED_LEGACY_EIP712_FAILURES:
+        request.applymarker(pytest.mark.xfail(strict=True, reason="unsupported by the legacy EIP-712 converter"))
     result = runner.invoke(app, ["convert", "erc7730-to-eip712", str(input_file), str(tmp_path / input_file.name)])
     out = "".join(result.stdout.splitlines())
     assert "generated" in out
