@@ -167,7 +167,8 @@ def resolve_token_amount_parameters(
     resolved_threshold: HexStr | None
     if input_threshold is not None:
         if isinstance(input_threshold, int):
-            resolved_threshold = "0x" + input_threshold.to_bytes(byteorder="big", signed=False).hex()
+            length = max(1, (input_threshold.bit_length() + 7) // 8)
+            resolved_threshold = "0x" + input_threshold.to_bytes(length, byteorder="big", signed=False).hex()
         else:
             resolved_threshold = input_threshold
     else:
